@@ -1,13 +1,33 @@
 name: Task
-description: Record a task for maintainers
-labels: ["task"]
-type: task
-
+description: Define a task or internal work item
+title: "[TASK] <title>"
+labels: [task, enhancement]
+assignees: []
 body:
   - type: textarea
-    id: description
+    id: summary
     attributes:
-      label: Description
-      description: What needs to be done?
+      label: What is the task?
+      description: Describe the task clearly.
+      placeholder: "Refactor DB migrations into separate module"
     validations:
       required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected outcome
+      description: What is the result or deliverable when the task is complete?
+      placeholder: "Migrations run in <90s on dev; docs updated"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: tags
+    attributes:
+      label: Related Areas (Optional)
+      options:
+        - label: 🔧 Platform / Infrastructure
+        - label: 📄 Documentation
+        - label: 🧪 Testing / QA
+        - label: 🚀 Release / Deployment

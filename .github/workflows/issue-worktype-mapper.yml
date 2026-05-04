@@ -1,0 +1,19 @@
+name: Issue → Work Type (Project v2)
+
+on:
+  issues:
+    types: [opened, labeled]
+
+jobs:
+  apply-worktype:
+    uses: cyriciot/uagsc2_issue_templates/.github/workflows/set-worktype-from-label.yml@main
+    secrets:
+      GH_PAT: ${{ secrets.GH_PAT }}
+    with:
+      project_id: "PVT_kwDOCVFtU84ArNDb"
+      worktype_field_id: "PVTSSF_lADOCVFtU84ArNDbzg0duGY"
+      opt_bug: "1fdca1a6"
+      opt_feature: "084a4463"
+      opt_task: "346cbcb5"
+      opt_documentation: "423e7113"
+      opt_config: "8dd7ff97"

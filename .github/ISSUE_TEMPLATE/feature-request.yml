@@ -1,0 +1,52 @@
+name: Feature Request
+description: Suggest a new feature or enhancement
+title: "[FEATURE] <short descriptive title>"
+labels: [enhancement]
+assignees: []
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Provide a brief summary of the feature request.
+      placeholder: "Add ability to filter telemetry data by drone model"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What problem is this feature solving? Why is it needed?
+      placeholder: "Currently, all drone data is shown in one view..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes: 
+      label: Extented description
+      description: Describe the feature in more detail. Include any context, diagrams or references if available
+      placeholder: "This feature should allow filtering based on model ID. We envision it as ..."
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: What conditions must be met for this feature to be considered complete?
+      placeholder: |
+        - User can select drone model from dropdown
+        - Filter applies to real-time and historical views
+        - Works in both mobile and desktop views
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional Context (Optional)
+      description: Add any links to relevant documents, stakeholder to involve, or dependencies to consider.
+    validations:
+      required: false

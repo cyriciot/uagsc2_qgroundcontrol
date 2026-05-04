@@ -1,0 +1,160 @@
+name: Issue → Create branch (slash command)
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write      # create refs
+  issues: write        # comment back
+
+jobs:
+  create_branch:
+    if: >
+      github.event.issue.pull_request == null &&
+      startsWith(github.event.comment.body, '/create-branch')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      GH_REPO:  ${{ github.repository }}
+    steps:
+      - name: Parse event
+        id: ctx
+        run: |
+          set -euo pipefail
+          NUM=$(jq -r '.issue.number' "$GITHUB_EVENT_PATH")
+          TITLE=$(jq -r '.issue.title'  "$GITHUB_EVENT_PATH")
+          BODY=$(jq -r '.comment.body'  "$GITHUB_EVENT_PATH")
+
+          # Optional param: /create-branch base=develop
+          BASE=$(echo "$BODY" | grep -Eo 'base=[A-Za-z0-9._/\-]+' | cut -d= -f2 || true)
+
+          printf 'num=%s\n' "$NUM" >> "$GITHUB_OUTPUT"
+          {
+            echo "title<<EOF"
+            echo "$TITLE"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          printf 'base=%s\n' "$BASE" >> "$GITHUB_OUTPUT"
+
+      - name: Compute branch name from labels
+        id: name
+        run: |
+          set -euo pipefail
+          NUM='${{ steps.ctx.outputs.num }}'
+          TITLE='${{ steps.ctx.outputs.title }}'
+
+          # Read labels from the correct repo; normalize to lowercase
+          LABELS_JSON=$(gh issue view "$NUM" --repo "$GH_REPO" --json labels --jq '[.[].name | ascii_downcase]' || echo '[]')
+          has() { echo "$LABELS_JSON" | jq -e "index(\"$1\")" >/dev/null; }
+
+          PREFIX="task"
+          # Accept common aliases/casings for each type
+          if   has "bug" || has "type: bug" || has "type/bug" || has "kind: bug"; then
+            PREFIX="bug"
+          elif has "enhancement" || has "feature" || has "type: feature" || has "type/feature" || has "kind: feature"; then
+            PREFIX="feature"
+          elif has "documentation" || has "docs" || has "type: docs" || has "type/documentation" || has "kind: docs"; then
+            PREFIX="docs"
+          elif has "config" || has "configuration" || has "infra" || has "infrastructure"; then
+            PREFIX="config"
+          fi
+
+          # Title-based fallback if still 'task' (supports [FEATURE], [BUG], etc.)
+          TITLE_LC=$(printf "%s" "$TITLE" | tr '[:upper:]' '[:lower:]')
+          if [ "$PREFIX" = "task" ]; then
+            echo "$TITLE_LC" | grep -Eq '^\[(bug|fix)\]'       && PREFIX="bug"
+            echo "$TITLE_LC" | grep -Eq '^\[(feature|feat)\]'  && PREFIX="feature"
+            echo "$TITLE_LC" | grep -Eq '^\[(docs|doc|documentation)\]' && PREFIX="docs"
+            echo "$TITLE_LC" | grep -Eq '^\[(config|configuration|infra|infrastructure)\]' && PREFIX="config"
+          fi
+
+          SLUG=$(printf "%s" "$TITLE" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+          BRANCH="${PREFIX}/${NUM}-${SLUG}"
+          printf 'branch=%s\n' "$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve base and get SHAs
+        id: base
+        run: |
+          set -euo pipefail
+          BASE_IN='${{ steps.ctx.outputs.base }}'
+          if [ -z "$BASE_IN" ]; then
+            BASE_IN=$(gh api repos/${GH_REPO} --jq .default_branch)
+          fi
+          OID=$(gh api repos/${GH_REPO}/git/ref/heads/${BASE_IN} --jq .object.sha)
+          ISSUE_NODE=$(gh api repos/${GH_REPO}/issues/${{ steps.ctx.outputs.num }} --jq .node_id)
+
+          printf 'base=%s\n' "$BASE_IN"   >> "$GITHUB_OUTPUT"
+          printf 'oid=%s\n'  "$OID"       >> "$GITHUB_OUTPUT"
+          printf 'inode=%s\n' "$ISSUE_NODE" >> "$GITHUB_OUTPUT"
+
+      - name: Create & link branch to issue (GraphQL, with REST fallback)
+        id: link
+        run: |
+          set -euo pipefail
+          BRANCH='${{ steps.name.outputs.branch }}'
+          BASE='${{ steps.base.outputs.base }}'
+          OID='${{ steps.base.outputs.oid }}'
+          INODE='${{ steps.base.outputs.inode }}'
+
+          # Try GraphQL createLinkedBranch (creates branch + links to the issue)
+          set +e
+          gh api graphql -f query='
+            mutation($issue:ID!, $oid:GitObjectID!, $name:String!) {
+              createLinkedBranch(input:{issueId:$issue, oid:$oid, name:$name}) {
+                linkedBranch { ref { name } }
+              }
+            }' \
+            -f issue="$INODE" -f oid="$OID" -f name="$BRANCH" >/tmp/linked.json 2>/tmp/linked.err
+          RC=$?
+          set -e
+
+          CREATED="linked"
+          if [ $RC -ne 0 ]; then
+            # Fallback: create ref via REST (branch may already exist, ignore 422)
+            if gh api -X POST repos/${GH_REPO}/git/refs \
+                 -f ref="refs/heads/$BRANCH" -f sha="$OID" >/dev/null 2>&1; then
+              CREATED="created"
+            else
+              EXIST=$(gh api repos/${GH_REPO}/git/matching-refs/heads/$BRANCH --jq '.[0].ref' || true)
+              if [ -n "$EXIST" ]; then CREATED="exists"; else echo "Failed to create branch"; exit 1; fi
+            fi
+          fi
+
+          printf 'created=%s\n' "$CREATED" >> "$GITHUB_OUTPUT"
+
+      - name: Comment confirmation (upsert)
+        run: |
+          set -euo pipefail
+          NUM='${{ steps.ctx.outputs.num }}'
+          BRANCH='${{ steps.name.outputs.branch }}'
+          BASE='${{ steps.base.outputs.base }}'
+          CREATED='${{ steps.link.outputs.created }}'
+
+          BRANCH_URL="https://github.com/${GH_REPO}/tree/${BRANCH}"
+          OPEN_PR_URL="https://github.com/${GH_REPO}/compare/${BASE}...${BRANCH}?expand=1"
+
+          {
+            echo "<!-- create-branch-bot -->"
+            echo "**Branch:** \`${BRANCH}\`  (${CREATED})"
+            echo
+            echo "**Keep it up to date — comment _one_ of:**"
+            echo "- \`/update-branch\` — merge latest \`${BASE}\` into this branch"
+            echo "- \`/update-branch base=develop\` — merge latest \`develop\`"
+            echo "- \`/update-branch branch=${BRANCH} base=${BASE}\` — explicit branch/base"
+            echo
+            echo "Useful links:"
+            echo "- 📦 View branch: [${BRANCH}](${BRANCH_URL})"
+            echo "- 🔀 Open PR: [${BASE}…${BRANCH}](${OPEN_PR_URL})"
+          } > /tmp/msg.md
+
+          CID=$(gh api repos/${GH_REPO}/issues/${NUM}/comments --paginate \
+                --jq '.[] | select(.body | contains("<!-- create-branch-bot -->")) | .id' \
+                | head -n1 || true)
+
+          if [ -n "$CID" ]; then
+            gh api -X PATCH repos/${GH_REPO}/issues/comments/${CID} \
+              -f body="$(cat /tmp/msg.md)" >/dev/null
+          else
+            gh issue comment "${NUM}" --repo "$GH_REPO" --body-file /tmp/msg.md >/dev/null
+          fi

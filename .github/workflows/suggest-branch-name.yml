@@ -1,0 +1,109 @@
+name: Suggest branch name
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  suggest:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      GH_REPO:  ${{ github.repository }}
+    steps:
+      - name: Resolve issue context
+        id: ctx
+        run: |
+          set -euo pipefail
+          ISSUE_NUM=$(jq -r '.issue.number // empty' "$GITHUB_EVENT_PATH")
+          if [ -z "$ISSUE_NUM" ]; then
+            echo "num=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ISSUE_TITLE=$(jq -r '.issue.title' "$GITHUB_EVENT_PATH")
+          printf 'num=%s\n' "$ISSUE_NUM" >> "$GITHUB_OUTPUT"
+          {
+            echo "title<<EOF"
+            echo "$ISSUE_TITLE"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compute suggestion
+        if: steps.ctx.outputs.num != ''
+        id: suggest
+        run: |
+          set -euo pipefail
+          NUM='${{ steps.ctx.outputs.num }}'
+          TITLE='${{ steps.ctx.outputs.title }}'
+
+          # Read labels from the CORRECT repo
+          LABELS_JSON=$(gh issue view "$NUM" --repo "$GH_REPO" --json labels --jq '[.[].name | ascii_downcase]' || echo '[]')
+          has() { echo "$LABELS_JSON" | jq -e "index(\"$1\")" >/dev/null; }
+
+          PREFIX="task"
+          # Accept common aliases/casings
+          if   has "bug" || has "type: bug" || has "type/bug" || has "kind: bug"; then
+            PREFIX="bug"
+          elif has "enhancement" || has "feature" || has "type: feature" || has "type/feature" || has "kind: feature"; then
+            PREFIX="feature"
+          elif has "documentation" || has "docs" || has "type: docs" || has "type/documentation" || has "kind: docs"; then
+            PREFIX="docs"
+          elif has "config" || has "configuration" || has "infra" || has "infrastructure"; then
+            PREFIX="config"
+          fi
+
+          # Fallback to title prefix like [FEATURE], [BUG], etc.
+          TITLE_LC=$(printf "%s" "$TITLE" | tr '[:upper:]' '[:lower:]')
+          if [ "$PREFIX" = "task" ]; then
+            echo "$TITLE_LC" | grep -Eq '^\[(bug|fix)\]'       && PREFIX="bug"
+            echo "$TITLE_LC" | grep -Eq '^\[(feature|feat)\]'  && PREFIX="feature"
+            echo "$TITLE_LC" | grep -Eq '^\[(docs|doc|documentation)\]' && PREFIX="docs"
+            echo "$TITLE_LC" | grep -Eq '^\[(config|configuration|infra|infrastructure)\]' && PREFIX="config"
+          fi
+
+          SLUG=$(printf "%s" "$TITLE" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+          SUGGESTION="${PREFIX}/${NUM}-${SLUG}"
+          printf 'text=%s\n' "$SUGGESTION" >> "$GITHUB_OUTPUT"
+
+      - name: Upsert suggestion comment
+        if: steps.ctx.outputs.num != '' && steps.suggest.outputs.text != ''
+        run: |
+          set -euo pipefail
+          NUM='${{ steps.ctx.outputs.num }}'
+          SUGGEST='${{ steps.suggest.outputs.text }}'
+
+          DEFAULT_BASE=$(gh api repos/${GH_REPO} --jq .default_branch)
+          BRANCH_URL="https://github.com/${GH_REPO}/tree/${SUGGEST}"
+          OPEN_PR_URL="https://github.com/${GH_REPO}/compare/${DEFAULT_BASE}...${SUGGEST}?expand=1"
+
+          {
+            echo "<!-- branch-name-suggestion -->"
+            echo "**Suggested branch:** \`${SUGGEST}\`"
+            echo
+            echo "**Create it by commenting _one_ of:**"
+            echo "- \`/create-branch\` — create from the default branch"
+            echo "- \`/create-branch base=develop\` — create from \`develop\`"
+            echo
+            echo "Keep it up to date:"
+            echo "- \`/update-branch\` — merge latest \`${DEFAULT_BASE}\`"
+            echo "- \`/update-branch base=develop\` — merge latest \`develop\`"
+            echo
+            echo "Links:"
+            echo "- 📦 View branch: [${SUGGEST}](${BRANCH_URL})"
+            echo "- 🔀 Open PR: [${DEFAULT_BASE}…${SUGGEST}](${OPEN_PR_URL})"
+          } > /tmp/body.md
+
+          CID=$(gh api repos/${GH_REPO}/issues/${NUM}/comments --paginate \
+                --jq '.[] | select(.body | contains("<!-- branch-name-suggestion -->")) | .id' \
+                | head -n1 || true)
+
+          if [ -n "$CID" ]; then
+            gh api -X PATCH repos/${GH_REPO}/issues/comments/${CID} \
+              -f body="$(cat /tmp/body.md)" >/dev/null
+          else
+            gh issue comment "${NUM}" --repo "$GH_REPO" --body-file /tmp/body.md >/dev/null
+          fi

@@ -1,0 +1,97 @@
+name: Configuration / Access Request
+description: Request environment/config changes, secrets, access, or infra tweaks
+title: "[CONFIG] <short descriptive title>"
+labels: [config]
+assignees: []
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What do you need changed/created and why?
+      placeholder: "Create S3 bucket and add BACKEND__STORAGE__BUCKET to dev"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Target environment
+      options:
+        - dev
+        - uat
+        - prod
+        - other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: services
+    attributes:
+      label: Affected services (check all that apply)
+      options:
+        - label: FastAPI backend
+        - label: FastAPI video backend
+        - label: Angular frontend
+        - label: Keycloak
+        - label: Postgres (app data)
+        - label: Postgres (Keycloak)
+        - label: zenohd
+        - label: Caddy / proxy
+        - label: Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: change_types
+    attributes:
+      label: Type of change
+      options:
+        - label: Environment variables
+        - label: Secrets / credentials
+        - label: Access / IAM / roles
+        - label: Networking (DNS, ingress, firewall)
+        - label: Storage (buckets, volumes)
+        - label: Build / deploy pipeline
+        - label: Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Detailed request
+      description: Exact keys/values (mask secrets), resources, paths, and any constraints.
+      placeholder: |
+        - Add secret BACKEND__S3__ACCESS_KEY in dev
+        - Create bucket uagsc2-dev-telemetry, lifecycle 30 days
+        - Update Helm values: ingress.host=api.dev.example.com
+    validations:
+      required: true
+
+  - type: textarea
+    id: rollout
+    attributes:
+      label: Rollout / validation plan
+      description: How will this be applied and verified?
+      placeholder: "Apply to dev first, verify upload succeeds, then promote to uat"
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: |
+        - Secret available to workload
+        - Health checks pass
+        - Uploads succeed (HTTP 200)
+        - Logs show no permission errors
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Risk / impact
+      placeholder: "Low; affects only dev namespace"
