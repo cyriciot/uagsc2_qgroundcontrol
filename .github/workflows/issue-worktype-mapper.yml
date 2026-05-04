@@ -1,4 +1,4 @@
-name: Issue → Work Type (Project v2)
+name: Issue → Work Type (Project v2) - Standalone
 
 on:
   issues:
@@ -6,15 +6,95 @@ on:
 
 jobs:
   apply-worktype:
-    uses: cyriciot/uagsc2_issue_templates/.github/workflows/set-worktype-from-label.yml@main
-    secrets:
-      GH_PAT: ${{ secrets.GH_PAT }}
-    with:
-      project_id: "PVT_kwDOCVFtU84ArNDb"
-      worktype_field_id: "PVTSSF_lADOCVFtU84ArNDbzg0duGY"
-      opt_bug: "1fdca1a6"
-      opt_feature: "084a4463"
-      opt_task: "346cbcb5"
-      opt_documentation: "423e7113"
-      opt_config: "8dd7ff97"
-      opt_epic: "a0d6e664"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Map Work Type from labels (precedence)
+        id: map
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          OPT_EPIC: "a0d6e664"
+          OPT_BUG: "1fdca1a6"
+          OPT_FEATURE: "084a4463"
+          OPT_DOCUMENTATION: "423e7113"
+          OPT_CONFIG: "8dd7ff97"
+          OPT_TASK: "346cbcb5"
+        run: |
+          LABELS_JSON=$(gh issue view ${{ github.event.issue.number }} --json labels --jq '[/[]/name]' 2>/dev/null || echo '[]')
+          echo "Labels: $LABELS_JSON"
+
+          TYPE_OPT_ID=""
+          if echo "$LABELS_JSON" | jq -e 'index("epic")' >/dev/null; then
+              TYPE_OPT_ID="$OPT_EPIC"
+          elif echo "$LABELS_JSON" | jq -e 'index("bug")' >/dev/null; then
+              TYPE_OPT_ID="$OPT_BUG"
+          elif echo "$LABELS_JSON" | jq -e 'index("enhancement")' >/dev/null; then
+              TYPE_OPT_ID="$OPT_FEATURE"
+          elif echo "$LABELS_JSON" | jq -e 'index("documentation")' >/dev/null; then
+              TYPE_OPT_ID="$OPT_DOCUMENTATION"
+          elif echo "$LABELS_JSON" | jq -e 'index("config")' >/dev/null; then
+              TYPE_OPT_ID="$OPT_CONFIG"
+          else
+              TYPE_OPT_ID="$OPT_TASK"
+          fi
+          echo "type_opt_id=$TYPE_OPT_ID" >> $GITHUB_OUTPUT
+
+      - name: Get Issue node ID
+        if: steps.map.outputs.type_opt_id != ''
+        id: issue
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          ISSUE_NODE_ID=$( gh api graphql -f query='
+            query($owner:String!, $name:String!, $num:Int!) {
+              repository(owner:$owner, name:$name) {
+                  issue(number:$num) { id }
+              }
+            }' \
+            -f owner="${{ github.repository_owner }}" \
+            -f name="${{ github.event.repository.name }}" \
+            -F num=${{ github.event.issue.number }} \
+            --jq .data.repository.issue.id
+            )
+          echo "issue_node_id=$ISSUE_NODE_ID" >> $GITHUB_OUTPUT
+
+      - name: Add issue to Project (idempotent)
+        if: steps.map.outputs.type_opt_id != ''
+        id: add_item
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          PROJECT_ID: "PVT_kwDOCVFtU84ArNDb"
+        run: |
+          RESP=$(gh api graphql -f query='
+              mutation($project:ID!, $content:ID!) {
+                  addProjectV2ItemById(input:{projectId:$project, contentId:$content}) {
+                      item { id }
+                  }
+              }' \
+              -f project="$PROJECT_ID" \
+              -f content="${{ steps.issue.outputs.issue_node_id }}"
+          )
+          ITEM_ID=$(echo "$RESP" | jq -r '.data.addProjectV2ItemById.item.id')
+          echo "item_id=$ITEM_ID" >> $GITHUB_OUTPUT
+
+      - name: Update "Work Type" field
+        if: steps.map.outputs.type_opt_id != '' && steps.add_item.outputs.item_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          PROJECT_ID: "PVT_kwDOCVFtU84ArNDb"
+          FIELD_ID: "PVTSSF_lADOCVFtU84ArNDbzg0duGY"
+        run: |
+          gh api graphql -f query='
+              mutation($project:ID!, $item:ID!, $field:ID!, $opt:String!) {
+                  updateProjectV2ItemFieldValue(input:{
+                      projectId:$project,
+                      itemId:$item,
+                      fieldId:$field,
+                      value:{ singleSelectOptionId:$opt }    
+                  }) {
+                      projectV2Item { id }
+                  }
+              }' \
+              -f project="$PROJECT_ID" \
+              -f item="${{ steps.add_item.outputs.item_id }}" \
+              -f field="$FIELD_ID" \
+              -f opt="${{ steps.map.outputs.type_opt_id }}"
