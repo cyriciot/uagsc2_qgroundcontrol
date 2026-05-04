@@ -1,20 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
-  - name: "❓ Questions & Help"
-    url: https://github.com/mavlink/qgroundcontrol/discussions/categories/q-a
-    about: "Ask questions in GitHub Discussions - please don't open issues for support questions."
-  - name: "💬 Developer Chat"
-    url: https://discord.gg/dronecode
-    about: "Chat with developers on the #QGroundControl channel on Dronecode Discord."
-  - name: "📖 User Guide"
-    url: https://docs.qgroundcontrol.com/
-    about: "Check the QGC User Guide for usage questions and troubleshooting."
-  - name: "🛠️ Developer Guide"
-    url: https://dev.qgroundcontrol.com/
-    about: "Developer documentation for building and contributing to QGC."
-  - name: "💬 PX4 Forum"
-    url: https://discuss.px4.io/c/qgroundcontrol/15
-    about: "Community discussion forum for QGC topics."
-  - name: "🔍 Search Existing Issues"
-    url: https://github.com/mavlink/qgroundcontrol/issues?q=is%3Aissue
-    about: "Search for existing issues before creating a new one."
+  - name: Platform & Insfrastructure Support
+    about: >
+      For internal platform issues (e.g., deployment pipelines, environments, shared services),
+      please tag the @platform-team in the issue body or assign to an appropriate member.
+
+  - name: Configuration & Access Request
+    about: >
+      For requests related to environment variables, secrets, storage access, service access, service account setup,
+      or runtime configurations, please open a ticket using the appropriate template and add the `infra` label.

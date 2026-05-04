@@ -1,0 +1,86 @@
+name: Issue → Update branch from base (slash command)
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  update:
+    if: >
+      github.event.issue.pull_request == null &&
+      startsWith(github.event.comment.body, '/update-branch')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      GH_REPO:  ${{ github.repository }}
+    steps:
+      - name: Parse command & derive branch
+        id: ctx
+        run: |
+          set -euo pipefail
+          NUM=$(jq -r '.issue.number' "$GITHUB_EVENT_PATH")
+          TITLE=$(jq -r '.issue.title'  "$GITHUB_EVENT_PATH")
+          BODY=$(jq -r '.comment.body'  "$GITHUB_EVENT_PATH")
+
+          BRANCH=$(echo "$BODY" | grep -Eo 'branch=[A-Za-z0-9._/\-]+' | cut -d= -f2 || true)
+          BASE=$(echo "$BODY"   | grep -Eo 'base=[A-Za-z0-9._/\-]+'   | cut -d= -f2 || true)
+
+          if [ -z "$BRANCH" ]; then
+            LABELS=$(gh issue view "$NUM" --repo "$GH_REPO" --json labels --jq '[.[].name]' || echo '[]')
+            PREFIX="task"
+            echo "$LABELS" | jq -e 'index("bug")'           >/dev/null && PREFIX="bug"
+            echo "$LABELS" | jq -e 'index("enhancement")'   >/dev/null && PREFIX="feature"
+            echo "$LABELS" | jq -e 'index("documentation")' >/dev/null && PREFIX="docs"
+            echo "$LABELS" | jq -e 'index("config")'        >/dev/null && PREFIX="config"
+            SLUG=$(printf "%s" "$TITLE" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+            BRANCH="${PREFIX}/${NUM}-${SLUG}"
+          fi
+
+          if [ -z "$BASE" ]; then
+            BASE=$(gh api repos/${GH_REPO} --jq .default_branch)
+          fi
+
+          echo "num=$NUM"       >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE"     >> "$GITHUB_OUTPUT"
+
+      - name: Merge base → branch (fast-forward or merge commit)
+        id: merge
+        run: |
+          set -euo pipefail
+          BRANCH='${{ steps.ctx.outputs.branch }}'
+          BASE='${{ steps.ctx.outputs.base }}'
+
+          # Create a merge commit on BRANCH that brings in HEAD of BASE.
+          set +e
+          RESP=$(gh api -X POST repos/${GH_REPO}/merges -f base="$BRANCH" -f head="$BASE" 2>&1)
+          RC=$?
+          set -e
+
+          STATUS="failed"
+          if [ $RC -eq 0 ]; then
+            STATUS="updated"
+          else
+            echo "$RESP" | grep -q '"message": "This branch is up to date"' && STATUS="up-to-date"
+            echo "$RESP" | grep -q '"message": "Merge conflict"' && STATUS="conflict"
+          fi
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+
+      - name: Comment result
+        run: |
+          set -euo pipefail
+          NUM='${{ steps.ctx.outputs.num }}'
+          BRANCH='${{ steps.ctx.outputs.branch }}'
+          BASE='${{ steps.ctx.outputs.base }}'
+          STATUS='${{ steps.merge.outputs.status }}'
+
+          {
+            echo "<!-- update-branch-bot -->"
+            echo "Sync result: **${STATUS}** (merged \`${BASE}\` into \`${BRANCH}\`)."
+          } > /tmp/msg.md
+
+          gh issue comment "$NUM" --repo "$GH_REPO" --body-file /tmp/msg.md >/dev/null

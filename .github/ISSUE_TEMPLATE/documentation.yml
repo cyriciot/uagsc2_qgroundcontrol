@@ -1,0 +1,23 @@
+name: Documentation
+description: Create or update Documentation
+title: "[DOC] <title>"
+labels: [documentation]
+assignees: []
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What needs to be documented or updated?
+      description: Describe what section or topic requires documentation.
+      placeholder: "Add setup steps for GHCR auth in README"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reason
+    attributes:
+      label: Why is this documentation needed?
+      description: Add context - is this for a new feature, a bug fix, or internal clarity? Link it.
+      placeholder: "New GHCR flow replaces GAR; devs need new steps"
+    validations:
+      required: true
