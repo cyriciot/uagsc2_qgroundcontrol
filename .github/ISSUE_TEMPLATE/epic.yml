@@ -1,0 +1,64 @@
+name: Epic
+description: Large body of work that can be broken down into smaller tasks or features
+title: "[EPIC] <short descriptive title>"
+labels: [epic]
+assignees: []
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Provide a high-level overview of the epic.
+      placeholder: "Implement end-to-end telemetry pipeline for drone swarm"
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Business Value / Motivation
+      description: Why is this epic being prioritized? What is the expected impact?
+      placeholder: "This allows real-time monitoring of large-scale deployments, reducing MTTR..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: success_criteria
+    attributes:
+      label: Success Criteria
+      description: What conditions must be met to close this epic?
+      placeholder: |
+        - Data ingestion handles 1k messages/sec
+        - UI reflects swarm state with <1s latency
+        - All child tasks in the checklist are completed
+    validations:
+      required: true
+
+  - type: textarea
+    id: child_tasks
+    attributes:
+      label: Child Tasks / Issues
+      description: List or link the features and tasks that belong to this epic.
+      placeholder: |
+        - [ ] #123 (Feature: Backend ingestion)
+        - [ ] #124 (Feature: Frontend swarm view)
+        - [ ] #125 (Task: Infrastructure setup)
+    validations:
+      required: false
+
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies & Risks
+      description: Identify any blockers, external dependencies, or known risks.
+      placeholder: "Depends on completion of VPC peering in #99"
+    validations:
+      required: false
+
+  - type: textarea
+    id: stakeholders
+    attributes:
+      label: Stakeholders
+      description: Mention relevant team members or departments.
+    validations:
+      required: false
